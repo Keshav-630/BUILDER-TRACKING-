@@ -1,0 +1,131 @@
+﻿@import "tailwindcss";
+
+/*
+ * BuildTrack look: today's WhatsApp-style app — white bars, green accents and actions,
+ * soft grey-green page, rounded surfaces. Figtree for reading, Bricolage Grotesque for
+ * titles and money figures.
+ */
+@theme {
+  --color-brand-50: #eefaf3;
+  --color-brand-100: #d9fdd3;
+  --color-brand-200: #a6e7d2;
+  --color-brand-400: #25d366;
+  --color-brand-500: #00a884;
+  --color-brand-600: #008069;
+  --color-brand-700: #017561;
+  --color-brand-800: #075e54;
+  --color-brand-900: #053d37;
+  --color-ink: #111b21;
+  --color-muted: #667781;
+  --color-line: #e6ebe9;
+  --color-page: #f4f6f5;
+  --color-chat: #efeae2;
+  --color-bubble: #d9fdd3;
+  --font-sans: var(--font-body), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-bricolage), var(--font-body), ui-sans-serif, sans-serif;
+}
+
+html {
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  background: var(--color-page);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.45;
+  text-rendering: optimizeLegibility;
+}
+
+/* Money and counts line up in columns */
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* iOS: inputs below 16px cause auto-zoom on focus */
+input,
+select,
+textarea {
+  font-size: 16px;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-brand-500);
+  outline-offset: 2px;
+}
+
+@utility card {
+  @apply rounded-2xl border border-line bg-white;
+}
+@utility label {
+  @apply mb-1.5 block text-[13px] font-semibold text-ink/80;
+}
+@utility input {
+  @apply block min-h-12 w-full rounded-xl border border-[#d5dcd9] bg-white px-3.5 py-3 text-base text-ink shadow-[inset_0_1px_1px_rgba(17,27,33,0.04)] outline-none transition placeholder:text-[#94a3a0] focus:border-brand-500 focus:ring-4 focus:ring-brand-500/15;
+}
+@utility btn {
+  @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-full px-5 py-3 text-[15px] font-semibold transition active:scale-[0.98] disabled:opacity-60;
+}
+@utility btn-primary {
+  @apply btn bg-brand-500 text-white shadow-[0_6px_16px_-6px_rgba(0,168,132,0.55)] hover:bg-brand-600;
+}
+@utility btn-dark {
+  @apply btn bg-brand-800 text-white;
+}
+@utility btn-light {
+  @apply btn border border-[#d5dcd9] bg-white text-brand-700 hover:bg-brand-50;
+}
+@utility btn-danger {
+  @apply btn border border-red-200 bg-white text-red-600 hover:bg-red-50;
+}
+@utility btn-green {
+  @apply btn bg-brand-400 text-white;
+}
+@utility btn-sm {
+  @apply min-h-9! gap-1.5! px-3.5! py-1.5! text-[13px]!;
+}
+@utility chip {
+  @apply inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold;
+}
+@utility display {
+  font-family: var(--font-display);
+  letter-spacing: -0.02em;
+}
+
+/* Chat background: plain beige with a faint dot texture */
+.chat-bg {
+  background-color: var(--color-chat);
+  background-image: radial-gradient(rgba(0, 0, 0, 0.035) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+
+.pb-safe {
+  padding-bottom: calc(env(safe-area-inset-bottom) + 0.25rem);
+}
+
+/* Hide scrollbars on horizontal chip / tab strips */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: white;
+  }
+}

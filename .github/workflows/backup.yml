@@ -1,0 +1,35 @@
+# Nightly off-site database backup (production).
+# Does nothing until the repository secrets listed in BACKUP.md are set.
+name: Nightly database backup
+
+on:
+  schedule:
+    - cron: "30 20 * * *" # 02:00 IST
+  workflow_dispatch:
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    if: ${{ vars.BACKUPS_ENABLED == 'true' }}
+    steps:
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y postgresql-client-16 || sudo apt-get install -y postgresql-client
+
+      - name: Dump database
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          STAMP=$(date -u +%Y-%m-%d_%H%M)
+          pg_dump "$DATABASE_URL" -Fc -f "db_$STAMP.dump"
+          test $(stat -c%s "db_$STAMP.dump") -gt 1000
+          echo "FILE=db_$STAMP.dump" >> $GITHUB_ENV
+
+      - name: Upload to off-site storage (S3-compatible, e.g. Cloudflare R2)
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_S3_KEY }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_S3_SECRET }}
+          AWS_DEFAULT_REGION: auto
+        run: |
+          aws s3 cp "$FILE" "s3://${{ secrets.BACKUP_S3_BUCKET }}/db/$FILE" --endpoint-url "${{ secrets.BACKUP_S3_ENDPOINT }}"

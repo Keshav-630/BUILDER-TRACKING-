@@ -1,0 +1,16 @@
+﻿services:
+  db:
+    image: postgres:16
+    container_name: buildtrack-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: buildtrack
+      POSTGRES_PASSWORD: buildtrack_dev_pw
+      POSTGRES_DB: buildtrack
+    ports:
+      - "5444:5432"
+    volumes:
+      - buildtrack_pgdata:/var/lib/postgresql/data
+
+volumes:
+  buildtrack_pgdata:

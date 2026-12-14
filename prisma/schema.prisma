@@ -1,0 +1,425 @@
+// BuildTrack database design.
+// Safety rules (see PLAN.md section 4):
+//  - Every business table has deletedAt: rows are never hard-deleted (recycle bin).
+//  - Every change is written to AuditLog by src/lib/db.ts.
+//  - Every row records who created it.
+//  - Money is stored in whole rupees as Decimal(14,2) - never floating point.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  ENGINEER
+  ACCOUNTANT
+  CLIENT
+}
+
+enum SiteStatus {
+  PLANNING
+  ACTIVE
+  ON_HOLD
+  COMPLETED
+}
+
+enum StageStatus {
+  PENDING // work not done yet
+  DUE // work done, money should be collected
+  PAID // fully paid
+}
+
+enum PayMode {
+  CASH
+  UPI
+  BANK
+  CHEQUE
+  PETTY_CASH
+  CREDIT // bought on credit from vendor
+}
+
+enum ExtraWorkStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum AttendanceStatus {
+  PRESENT
+  HALF_DAY
+  ABSENT
+}
+
+enum LabourPayType {
+  ADVANCE
+  SETTLEMENT
+}
+
+enum TaskStatus {
+  OPEN
+  IN_PROGRESS
+  DONE
+}
+
+model User {
+  id           String    @id @default(uuid())
+  name         String
+  phone        String    @unique
+  email        String?
+  passwordHash String
+  role         Role
+  active       Boolean   @default(true)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  deletedAt    DateTime?
+
+  ownedSites      Site[]           @relation("SiteClient")
+  engineerSites   SiteEngineer[]
+  pettyCash       PettyCash[]      @relation("PettyEngineer")
+  expensesPaid    Expense[]        @relation("ExpensePaidBy")
+  tasksAssigned   Task[]           @relation("TaskAssignee")
+  auditLogs       AuditLog[]
+}
+
+model Site {
+  id             String     @id @default(uuid())
+  name           String
+  address        String?
+  clientId       String?
+  client         User?      @relation("SiteClient", fields: [clientId], references: [id])
+  agreementValue Decimal    @default(0) @db.Decimal(14, 2)
+  budget         Decimal?   @db.Decimal(14, 2)
+  startDate      DateTime?
+  endDate        DateTime?
+  status         SiteStatus @default(ACTIVE)
+  notes          String?
+  createdById    String?
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+  deletedAt      DateTime?
+
+  engineers      SiteEngineer[]
+  stages         PaymentStage[]
+  payments       ClientPayment[]
+  extraWorks     ExtraWork[]
+  expenses       Expense[]
+  assignments    TeamAssignment[]
+  attendance     Attendance[]
+  labourPayments LabourPayment[]
+  purchases      Purchase[]
+  transfersOut   MaterialTransfer[] @relation("TransferFrom")
+  transfersIn    MaterialTransfer[] @relation("TransferTo")
+  updates        DailyUpdate[]
+  tasks          Task[]
+}
+
+model SiteEngineer {
+  siteId    String
+  userId    String
+  site      Site     @relation(fields: [siteId], references: [id])
+  user      User     @relation(fields: [userId], references: [id])
+  createdAt DateTime @default(now())
+
+  @@id([siteId, userId])
+}
+
+model PaymentStage {
+  id          String      @id @default(uuid())
+  siteId      String
+  site        Site        @relation(fields: [siteId], references: [id])
+  name        String
+  sortOrder   Int         @default(0)
+  amount      Decimal     @db.Decimal(14, 2)
+  status      StageStatus @default(PENDING)
+  completedAt DateTime? // when the work for this stage was finished -> money becomes due
+  dueDate     DateTime?
+  lastRemindedAt DateTime?
+  createdById String?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  deletedAt   DateTime?
+
+  payments ClientPayment[]
+}
+
+model ClientPayment {
+  id          String        @id @default(uuid())
+  receiptNo   Int           @default(autoincrement())
+  siteId      String
+  site        Site          @relation(fields: [siteId], references: [id])
+  stageId     String?
+  stage       PaymentStage? @relation(fields: [stageId], references: [id])
+  extraWorkId String?
+  extraWork   ExtraWork?    @relation(fields: [extraWorkId], references: [id])
+  amount      Decimal       @db.Decimal(14, 2)
+  mode        PayMode       @default(CASH)
+  date        DateTime      @default(now())
+  reference   String?
+  note        String?
+  createdById String?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  deletedAt   DateTime?
+}
+
+model ExtraWork {
+  id          String          @id @default(uuid())
+  siteId      String
+  site        Site            @relation(fields: [siteId], references: [id])
+  title       String
+  description String?
+  amount      Decimal         @db.Decimal(14, 2)
+  status      ExtraWorkStatus @default(PENDING)
+  decidedAt   DateTime?
+  createdById String?
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+  deletedAt   DateTime?
+
+  payments ClientPayment[]
+}
+
+model Expense {
+  id          String    @id @default(uuid()) // generated on the phone so offline retries never duplicate
+  siteId      String
+  site        Site      @relation(fields: [siteId], references: [id])
+  date        DateTime  @default(now())
+  amount      Decimal   @db.Decimal(14, 2)
+  category    String
+  note        String?
+  mode        PayMode   @default(CASH)
+  paidById    String?
+  paidBy      User?     @relation("ExpensePaidBy", fields: [paidById], references: [id])
+  billPhoto   String?
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+}
+
+model PettyCash {
+  id          String    @id @default(uuid())
+  engineerId  String
+  engineer    User      @relation("PettyEngineer", fields: [engineerId], references: [id])
+  amount      Decimal   @db.Decimal(14, 2)
+  date        DateTime  @default(now())
+  mode        PayMode   @default(CASH)
+  note        String?
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+}
+
+model LabourTeam {
+  id          String    @id @default(uuid())
+  name        String
+  maistryName String?
+  phone       String?
+  notes       String?
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  workers     Worker[]
+  assignments TeamAssignment[]
+  payments    LabourPayment[]
+}
+
+model Worker {
+  id          String    @id @default(uuid())
+  teamId      String
+  team        LabourTeam @relation(fields: [teamId], references: [id])
+  name        String
+  skill       String    @default("Helper") // Mason, Helper, Carpenter, Bar bender...
+  dailyWage   Decimal   @db.Decimal(10, 2)
+  phone       String?
+  active      Boolean   @default(true)
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  attendance Attendance[]
+}
+
+model TeamAssignment {
+  id          String     @id @default(uuid())
+  teamId      String
+  team        LabourTeam @relation(fields: [teamId], references: [id])
+  siteId      String
+  site        Site       @relation(fields: [siteId], references: [id])
+  fromDate    DateTime   @default(now())
+  toDate      DateTime? // null = still working there
+  createdById String?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  deletedAt   DateTime?
+}
+
+model Attendance {
+  id            String           @id @default(uuid())
+  workerId      String
+  worker        Worker           @relation(fields: [workerId], references: [id])
+  siteId        String
+  site          Site             @relation(fields: [siteId], references: [id])
+  date          DateTime         @db.Date
+  status        AttendanceStatus
+  overtimeHours Decimal          @default(0) @db.Decimal(4, 1)
+  wage          Decimal          @db.Decimal(10, 2) // wage earned that day, frozen at entry time
+  createdById   String?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+  deletedAt     DateTime?
+
+  @@unique([workerId, date])
+}
+
+model LabourPayment {
+  id          String        @id @default(uuid())
+  teamId      String
+  team        LabourTeam    @relation(fields: [teamId], references: [id])
+  siteId      String
+  site        Site          @relation(fields: [siteId], references: [id])
+  type        LabourPayType
+  amount      Decimal       @db.Decimal(14, 2)
+  mode        PayMode       @default(CASH)
+  date        DateTime      @default(now())
+  note        String?
+  createdById String?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  deletedAt   DateTime?
+}
+
+model Vendor {
+  id          String    @id @default(uuid())
+  name        String
+  phone       String?
+  gstin       String?
+  material    String? // what they usually supply
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  purchases Purchase[]
+  payments  VendorPayment[]
+}
+
+model Purchase {
+  id          String    @id @default(uuid())
+  vendorId    String
+  vendor      Vendor    @relation(fields: [vendorId], references: [id])
+  siteId      String
+  site        Site      @relation(fields: [siteId], references: [id])
+  date        DateTime  @default(now())
+  material    String
+  quantity    Decimal   @db.Decimal(12, 2)
+  unit        String
+  rate        Decimal   @db.Decimal(12, 2)
+  amount      Decimal   @db.Decimal(14, 2)
+  billPhoto   String?
+  note        String?
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+}
+
+model VendorPayment {
+  id          String    @id @default(uuid())
+  vendorId    String
+  vendor      Vendor    @relation(fields: [vendorId], references: [id])
+  amount      Decimal   @db.Decimal(14, 2)
+  mode        PayMode   @default(BANK)
+  date        DateTime  @default(now())
+  note        String?
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+}
+
+model MaterialTransfer {
+  id          String    @id @default(uuid())
+  fromSiteId  String
+  fromSite    Site      @relation("TransferFrom", fields: [fromSiteId], references: [id])
+  toSiteId    String
+  toSite      Site      @relation("TransferTo", fields: [toSiteId], references: [id])
+  material    String
+  quantity    Decimal   @db.Decimal(12, 2)
+  unit        String
+  value       Decimal   @db.Decimal(14, 2) // cost moved from one site to the other
+  date        DateTime  @default(now())
+  note        String?
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+}
+
+model DailyUpdate {
+  id          String    @id @default(uuid())
+  siteId      String
+  site        Site      @relation(fields: [siteId], references: [id])
+  date        DateTime  @default(now())
+  note        String
+  workDone    String?
+  // false = team only (office, engineers). Owner sees ONLY updates where this is true.
+  sharedWithOwner Boolean  @default(false)
+  sharedAt        DateTime?
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  photos Photo[]
+}
+
+model Photo {
+  id        String      @id @default(uuid())
+  updateId  String
+  update    DailyUpdate @relation(fields: [updateId], references: [id])
+  path      String
+  createdAt DateTime    @default(now())
+  deletedAt DateTime?
+}
+
+model Task {
+  id          String     @id @default(uuid())
+  siteId      String
+  site        Site       @relation(fields: [siteId], references: [id])
+  title       String
+  notes       String?
+  assigneeId  String?
+  assignee    User?      @relation("TaskAssignee", fields: [assigneeId], references: [id])
+  dueDate     DateTime?
+  status      TaskStatus @default(OPEN)
+  createdById String?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  deletedAt   DateTime?
+}
+
+// Append-only history of every change. Never updated or deleted by the app.
+model AuditLog {
+  id        String   @id @default(uuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id])
+  action    String // create | update | delete | restore
+  entity    String
+  entityId  String
+  before    Json?
+  after     Json?
+  at        DateTime @default(now())
+
+  @@index([entity, entityId])
+  @@index([at])
+}
